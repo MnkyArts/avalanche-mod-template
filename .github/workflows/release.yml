@@ -1,0 +1,109 @@
+# Releases the mod: on every push to the default branch that changes package/, and from the Actions tab.
+#
+#   1. checks the package and the listing (.github/scripts/avalanche_mod.py check)
+#   2. works out the next version from the last release and the commit messages, and writes it into
+#      package/resource.toml (one commit by github-actions[bot]); a version you raised yourself is used as it is
+#   3. packs package/ as <name>-<version>.zip
+#   4. publishes the GitHub release v<version> with the zip and your commit messages as its notes
+#
+# A commit message with "#minor" or "feat:" raises the minor version, "#major" or "BREAKING CHANGE" the major one,
+# anything else the patch. "#beta" publishes a pre-release (the beta channel); "[skip release]" releases nothing.
+# MODDING.md explains it all.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["package/**"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Raise the version: auto reads the commit messages"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      beta:
+        description: "Publish as a beta (a GitHub pre-release)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Not on the first commit of a repository made from the template: the Set up workflow runs then.
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      (github.event_name == 'workflow_dispatch' || github.event.before != '0000000000000000000000000000000000000000')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the default branch as it is now
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Check the package and the listing
+        run: python3 .github/scripts/avalanche_mod.py check
+
+      - name: Work out the version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump || 'auto' }}
+          BETA: ${{ inputs.beta && 'true' || 'false' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          args=(--bump "$BUMP" --beta "$BETA")
+          if [ "$EVENT" = push ]; then args+=(--push); fi
+          python3 .github/scripts/avalanche_mod.py next-version "${args[@]}"
+
+      - name: Write the version into package/resource.toml
+        if: steps.version.outputs.skip == 'false' && steps.version.outputs.write == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 .github/scripts/avalanche_mod.py set-version "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package/resource.toml
+          git commit -m "Release v$VERSION"
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Pack the zip
+        if: steps.version.outputs.skip == 'false'
+        id: pack
+        run: python3 .github/scripts/avalanche_mod.py pack --out dist
+
+      - name: Write the release notes
+        if: steps.version.outputs.skip == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 .github/scripts/avalanche_mod.py notes --version "$VERSION" --out dist/notes.md
+
+      - name: Publish the release
+        if: steps.version.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TITLE: ${{ steps.pack.outputs.title }}
+          ZIP: ${{ steps.pack.outputs.zip }}
+          SHA256: ${{ steps.pack.outputs.sha256 }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          args=("v$VERSION" "$ZIP" --target "$(git rev-parse HEAD)" --title "$TITLE $VERSION" --notes-file dist/notes.md)
+          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+          gh release create "${args[@]}"
+          {
+            echo "### Released $TITLE $VERSION"
+            echo
+            echo "- \`$(basename "$ZIP")\`, SHA-256 \`$SHA256\`"
+            echo "- ${{ github.server_url }}/${{ github.repository }}/releases/tag/v$VERSION"
+          } >> "$GITHUB_STEP_SUMMARY"

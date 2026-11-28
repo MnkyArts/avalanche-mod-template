@@ -1,0 +1,22 @@
+# The package: what the game loads. Every key is explained on the wiki's Resource Packages page:
+# https://github.com/MnkyArts/ProjectAvalanche/wiki/Resource-Packages
+#
+# `name` is your mod's address and never changes after the first release. The Set up workflow fills in `name`,
+# `title` and `authors` from your repository when you create it from the template.
+#
+# You do not need to change `version` by hand: the Release workflow raises it and writes it here for every release
+# (MODDING.md). If you set a higher version yourself, the next release uses yours.
+
+[resource]
+name = "my-mod"
+version = "0.1.0"
+title = "My mod"
+authors = []
+description = "An example to replace: Elise's first board in neon green stripes."
+api = 1
+type = "mod"
+priority = 0
+
+# The example: Elise's first board painted with neon stripes. Replace it with your own files.
+[override]
+"ssx:texture/character/textures/elise_board_00_diffuse" = "textures/neon_board.png"

@@ -1,0 +1,49 @@
+# Runs once, in a repository you created from the template: names the package after your repository, puts you in
+# `authors` and the licence, and makes README.md your mod's page. It commits that as github-actions[bot] and then
+# does nothing on later pushes (it only acts while .github/template/ exists).
+name: Set up
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The template itself is never set up; only the repositories made from it.
+      - name: Is this the template?
+        id: template
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: echo "is_template=$(gh api "repos/$REPO" --jq .is_template)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.template.outputs.is_template == 'false'
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Make the template your mod
+        if: steps.template.outputs.is_template == 'false'
+        id: setup
+        env:
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/avalanche_mod.py setup --repo "$REPO"
+
+      - name: Commit it
+        if: steps.setup.outputs.changed == 'true'
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 .github/scripts/avalanche_mod.py check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Set up the mod from the template"
+          git push origin "HEAD:refs/heads/$BRANCH"
