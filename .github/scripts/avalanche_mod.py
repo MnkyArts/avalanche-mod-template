@@ -40,7 +40,10 @@ VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 TAG = re.compile(r"^v?((0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*))$")
 PART = re.compile(r"^[A-Za-z0-9_.+-]+$")
 DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
-TABLES = {"resource", "add", "override", "patch", "scripts", "files", "dependencies", "permissions", "settings"}
+# The manifest's tables as the game reads them (ssx-content manifest.rs; [shaders] and [actionscript] declare GPU
+# code and Flash menus, which the mod browser shows under "Needs").
+TABLES = {"resource", "add", "override", "patch", "scripts", "files", "shaders", "actionscript", "dependencies",
+          "permissions", "settings"}
 RESOURCE_KEYS = {"name", "version", "title", "authors", "description", "api", "type", "priority"}
 TYPES = {"mod", "map", "gamemode", "script", "library"}
 SCRIPT_KEYS = {"client", "server", "shared"}
@@ -269,7 +272,7 @@ def check_manifest(r: Report, files: list[str]) -> dict | None:
             for p in paths:
                 if p not in have:
                     r.error(f"[{table}] \"{cid}\" names {p}, which is not in package/", MANIFEST, line_of(text, cid))
-    for table, keys in (("scripts", SCRIPT_KEYS), ("files", FILE_KEYS)):
+    for table, keys in (("scripts", SCRIPT_KEYS), ("files", FILE_KEYS), ("shaders", {"files"}), ("actionscript", {"files"})):
         t = doc.get(table, {})
         if not isinstance(t, dict):
             r.error(f"[{table}] must be a table", MANIFEST)
@@ -284,6 +287,8 @@ def check_manifest(r: Report, files: list[str]) -> dict | None:
             for pat in patterns:
                 if table == "scripts" and not pat.endswith(".luau"):
                     r.error(f"[scripts] {key}: \"{pat}\" must end in .luau", MANIFEST, line_of(text, key))
+                elif table == "shaders" and not pat.endswith(".wgsl"):
+                    r.error(f"[shaders] files: \"{pat}\" must end in .wgsl", MANIFEST, line_of(text, key))
                 elif not any(pattern_regex(pat).match(f) for f in files):
                     r.warn(f"[{table}] {key}: \"{pat}\" matches no file", MANIFEST, line_of(text, key))
     for f in files:
