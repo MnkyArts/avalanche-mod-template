@@ -44,7 +44,7 @@ DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"l
 # code and Flash menus, which the mod browser shows under "Needs").
 TABLES = {"resource", "add", "override", "patch", "scripts", "files", "shaders", "actionscript", "dependencies",
           "permissions", "settings"}
-RESOURCE_KEYS = {"name", "version", "title", "authors", "description", "api", "type", "priority"}
+RESOURCE_KEYS = {"name", "version", "title", "authors", "description", "api", "type", "priority", "replaces"}
 TYPES = {"mod", "map", "gamemode", "script", "library"}
 SCRIPT_KEYS = {"client", "server", "shared"}
 FILE_KEYS = {"include", "lazy", "server_only"}
@@ -212,6 +212,29 @@ def pattern_regex(pattern: str) -> re.Pattern[str]:
 
 
 # ------------------------------------------------------------------- check
+def package_name(value: object) -> bool:
+    return isinstance(value, str) and NAME.fullmatch(value) is not None and value not in (".", "..", "ssx", "ava")
+
+
+def check_replaces(r: Report, res: dict, text: str) -> None:
+    """Package succession in [resource], not a list of content ids."""
+    names = res["replaces"]
+    line = line_of(text, "replaces")
+    if not isinstance(names, list) or len(names) > 8:
+        r.error("`replaces` must be a list of at most 8 package names", MANIFEST, line)
+        return
+    seen = set()
+    for i, old in enumerate(names):
+        if not package_name(old):
+            r.error(f"`replaces[{i}]` must be a valid, non-reserved package name", MANIFEST, line)
+        elif old == res.get("name"):
+            r.error(f"`replaces[{i}]`: a package cannot replace itself", MANIFEST, line)
+        elif old in seen:
+            r.error(f"`replaces[{i}]`: duplicate package name {old}", MANIFEST, line)
+        else:
+            seen.add(old)
+
+
 def check_manifest(r: Report, files: list[str]) -> dict | None:
     loaded = load_toml(MANIFEST, r, 256 * 1024)
     if not loaded:
@@ -229,12 +252,14 @@ def check_manifest(r: Report, files: list[str]) -> dict | None:
         if key not in RESOURCE_KEYS:
             r.error(f"unknown key `{key}` in [resource], expected one of {', '.join(sorted(RESOURCE_KEYS))}", MANIFEST, line_of(text, key))
     name, version, api = res.get("name"), res.get("version"), res.get("api")
-    if not isinstance(name, str) or not NAME.match(name) or name in ("ssx", "ava"):
-        r.error("`name` must be 1 to 64 of a-z 0-9 _ . - and not ssx or ava", MANIFEST, line_of(text, "name"))
+    if not package_name(name):
+        r.error("`name` must be 1 to 64 of a-z 0-9 _ . - and not . or .. or ssx or ava", MANIFEST, line_of(text, "name"))
+    if "replaces" in res:
+        check_replaces(r, res, text)
     if not isinstance(version, str) or not VERSION.match(version):
         r.error("`version` must be MAJOR.MINOR.PATCH, numbers without leading zeros", MANIFEST, line_of(text, "version"))
     if not isinstance(api, int) or isinstance(api, bool) or api < 1:
-        r.error("`api` must be 1 or more (this release of the game offers 1)", MANIFEST, line_of(text, "api"))
+        r.error("`api` must be an integer of 1 or more", MANIFEST, line_of(text, "api"))
     title = res.get("title", "")
     if not isinstance(title, str) or "\n" in title or len(title.encode()) > 256 or HOSTILE.search(title):
         r.error("`title` must be one line of at most 256 bytes", MANIFEST, line_of(text, "title"))

@@ -18,6 +18,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the template's manifest rules
+        if: hashFiles('.github/template/test_manifest.py') != ''
+        run: PYTHONPATH=.github/scripts python3 .github/template/test_manifest.py
+
       - name: Check the package and the listing
         run: python3 .github/scripts/avalanche_mod.py check
 

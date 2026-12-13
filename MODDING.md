@@ -10,6 +10,18 @@
 | `media/` | the icon and the gallery pictures (PNG or JPEG) |
 | `README.md` | your mod's page in the mod browser |
 
+## Replacing an older package
+
+For a rename or a merge, list the old **package names** under `[resource]` in `package/resource.toml`:
+
+```toml
+replaces = ["example-lights", "example-music"]
+```
+
+Project Avalanche v0.4.4 asks the player before disabling the older packages and moving their data.
+Use at most eight distinct names. Do not list the current package, `ssx` or `ava`. For an ordinary version
+update, keep your package name and leave out `replaces`.
+
 ## Try it before you release it
 
 - In the game: `avalanche-game --mod-dev <path>/package` loads the folder as your last mod, without installing it
